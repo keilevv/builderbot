@@ -7,10 +7,24 @@ import fullSamplesFlow from "./flows/sample.js";
 
 const PORT = process.env.PORT ?? 3008;
 
+// Globals so we can shut down cleanly
+global.httpServer = null;
+global.adapterProvider = null;
+
+process.on("uncaughtException", (err) =>
+  console.error("Uncaught Exception:", err)
+);
+process.on("unhandledRejection", (reason) =>
+  console.error("Unhandled Rejection:", reason)
+);
+process.on("exit", (code) => console.log("Process exiting with code:", code));
+
 const main = async () => {
   const adapterFlow = createFlow([welcomeFlow, registerFlow, fullSamplesFlow]);
 
   const adapterProvider = createProvider(Provider);
+  global.adapterProvider = adapterProvider;
+
   const adapterDB = new Database();
 
   const { handleCtx, httpServer } = await createBot({
@@ -19,6 +33,7 @@ const main = async () => {
     database: adapterDB,
   });
 
+  // --- ROUTES ---
   adapterProvider.server.post(
     "/v1/messages",
     handleCtx(async (bot, req, res) => {
@@ -59,7 +74,34 @@ const main = async () => {
   );
 
   httpServer(+PORT);
+
+  console.log(`🛜 HTTP Server ON :${PORT}`);
 };
+
+const shutdown = async (signal) => {
+  console.log(`\n🛑 Received ${signal}. Shutting down cleanly...`);
+
+  try {
+    if (global.httpServer) {
+      await new Promise((resolve) => global.httpServer.close(resolve));
+      console.log("✅ HTTP server closed");
+    }
+
+    const ws = global.adapterProvider?.provider?.ws;
+    if (ws?.close) {
+      await ws.close();
+      console.log("✅ Baileys socket closed");
+    }
+  } catch (err) {
+    console.error("❌ Error during shutdown:", err);
+  } finally {
+    process.exit(0);
+  }
+};
+
+process.on("SIGINT", shutdown); // Ctrl + C
+process.on("SIGTERM", shutdown); // kill <pid>
+process.on("SIGTSTP", shutdown); // Ctrl + Z (PREVENTS SUSPEND BUG)
 
 main().catch((err) => {
   console.error("Fatal error starting bot:", err);

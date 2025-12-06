@@ -44,6 +44,48 @@ const main = async () => {
   );
 
   adapterProvider.server.post(
+    "/v1/get-session",
+    handleCtx(async (bot, req, res) => {
+      try {
+        const state = global.adapterProvider?.provider?.ws?.state;
+
+        let isConnected =
+          state === "open" ||
+          global.adapterProvider?.provider?.isConnected === true;
+
+        if (isConnected) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          return res.end(JSON.stringify({ status: "connected" }));
+        }
+
+        // NOT CONNECTED → return QR code
+        const fs = await import("fs");
+
+        const qrPath = "./bot.qr.png";
+
+        if (!fs.existsSync(qrPath)) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          return res.end(
+            JSON.stringify({
+              status: "disconnected",
+              qr: null,
+              message: "QR not generated yet",
+            })
+          );
+        }
+
+        const image = fs.readFileSync(qrPath);
+        res.writeHead(200, { "Content-Type": "image/png" });
+        return res.end(image);
+      } catch (err) {
+        console.error("Error in get-session:", err);
+        res.writeHead(500, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ status: "error", error: err.message }));
+      }
+    })
+  );
+
+  adapterProvider.server.post(
     "/v1/register",
     handleCtx(async (bot, req, res) => {
       const { number, name } = req.body;
